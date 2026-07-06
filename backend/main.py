@@ -28,6 +28,17 @@ app.add_middleware(
 
 Base.metadata.create_all(bind=engine)
 
+
+def _parse_record_date(value) -> date:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="日期格式无效，应为 YYYY-MM-DD")
+    raise HTTPException(status_code=400, detail="缺少有效的日期")
+
 @app.get("/")
 def root():
     return {"message": "健身追踪 API", "version": "1.0.0"}
@@ -135,11 +146,11 @@ def toggle_exercise_completed(record_date: date, exercise_name: str, db: Session
         ExerciseRecord.date == record_date,
         ExerciseRecord.exercise_name == exercise_name
     ).first()
-    if existing:
-        existing.completed = 1 if existing.completed == 0 else 0
-        db.commit()
-        return {"exercise_name": exercise_name, "completed": existing.completed}
-    return {"error": "Exercise not found"}, 404
+    if not existing:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    existing.completed = 1 if existing.completed == 0 else 0
+    db.commit()
+    return {"exercise_name": exercise_name, "completed": existing.completed}
 
 @app.patch("/exercise-records/{record_id}/complete")
 def mark_exercise_completed(record_id: int, db: Session = Depends(get_db)):
@@ -209,7 +220,7 @@ def toggle_water_hour(data: dict, db: Session = Depends(get_db)):
     record_date_str = data.get("date")
     hour = data.get("hour")
     amount = data.get("amount", 250)
-    record_date = datetime.strptime(record_date_str, "%Y-%m-%d").date() if isinstance(record_date_str, str) else record_date_str
+    record_date = _parse_record_date(record_date_str)
     existing = db.query(WaterRecord).filter(
         WaterRecord.date == record_date,
         WaterRecord.hour == hour
@@ -227,7 +238,7 @@ def toggle_water_hour(data: dict, db: Session = Depends(get_db)):
 @app.post("/exercise-records/daily")
 def save_daily_workout(data: dict, db: Session = Depends(get_db)):
     record_date_str = data.get("date")
-    record_date = datetime.strptime(record_date_str, "%Y-%m-%d").date() if isinstance(record_date_str, str) else record_date_str
+    record_date = _parse_record_date(record_date_str)
     exercises = data.get("exercises", [])
     deleted = db.query(ExerciseRecord).filter(ExerciseRecord.date == record_date).delete()
     db.commit()

@@ -71,7 +71,17 @@ async function fetchApi<T>(url: string, options?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    throw new Error(`API Error: ${response.statusText}`);
+    let detail = '';
+    try {
+      const errorBody = await response.json();
+      detail = errorBody?.detail || '';
+    } catch {
+      detail = '';
+    }
+    throw new Error(detail || `API Error: ${response.status} ${response.statusText}`);
+  }
+  if (response.status === 204) {
+    return undefined as T;
   }
   return response.json();
 }
