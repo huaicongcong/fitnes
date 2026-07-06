@@ -5,6 +5,10 @@ import { recognizeFood, isAPConfigured } from "../services/baiduAI";
 import { chat, isZhipuConfigured, ChatMessage } from "../services/zhipuAI";
 import { parseFoodInput, matchFoods, FoodItem } from "../services/foodDatabase";
 import { api, FoodRecord前端 } from "../services/api";
+import { DEFAULT_USER_INFO } from "../utils/userInfo";
+import { getTodayKey, getDateRangeStart, formatTime } from "../utils/dateUtils";
+import { calculateDailyGoals, calculateTotalIntake } from "../utils/nutrition";
+import { calculateWorkoutCalories as calcWorkoutCals, calculateInclineCalories, calculateSingleExerciseCalories } from "../utils/exerciseCalories";
 
 const weeklyPlan = [
   {
@@ -155,8 +159,6 @@ const Home = () => {
   const [analyzingImage, setAnalyzingImage] = useState(false);
   const [analyzedResult, setAnalyzedResult] = useState<{ name: string; calories: number; protein: number; carbs: number; fat: number } | null>(null);
 
-  const getTodayKey = () => new Date().toISOString().split('T')[0];
-
   const [allFoodRecords, setAllFoodRecords] = useState<Record<string, FoodRecord前端[]>>({});
   const [foodRecordsLoaded, setFoodRecordsLoaded] = useState(false);
 
@@ -167,8 +169,8 @@ const Home = () => {
   useEffect(() => {
     const loadFoodRecords = async () => {
       try {
-        const today = new Date().toISOString().split('T')[0];
-        const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const today = getTodayKey();
+        const startDate = getDateRangeStart(7);
         const records = await api.food.getRange(startDate, today);
         setAllFoodRecords(records);
       } catch (err) {
@@ -186,8 +188,8 @@ const Home = () => {
   useEffect(() => {
     const loadAllRecords = async () => {
       try {
-        const today = new Date().toISOString().split('T')[0];
-        const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const today = getTodayKey();
+        const startDate = getDateRangeStart(7);
         const [waterData, exerciseData] = await Promise.all([
           api.water.getRange(startDate, today),
           api.exercise.getByDate(today)
@@ -224,9 +226,8 @@ const Home = () => {
   const completedWater = new Set(allWaterRecords[todayKey] || []);
   const [exerciseWeights, setExerciseWeights] = useState<Record<string, string>>(() => {
     const saved = localStorage.getItem('exerciseWeights');
-    const today = new Date().toISOString().split('T')[0];
     const savedDate = localStorage.getItem('exerciseWeightsDate');
-    if (saved && savedDate === today) {
+    if (saved && savedDate === getTodayKey()) {
       return JSON.parse(saved);
     }
     return {};
@@ -236,7 +237,7 @@ const Home = () => {
 
   useEffect(() => {
     localStorage.setItem('exerciseWeights', JSON.stringify(exerciseWeights));
-    localStorage.setItem('exerciseWeightsDate', new Date().toISOString().split('T')[0]);
+    localStorage.setItem('exerciseWeightsDate', getTodayKey());
   }, [exerciseWeights]);
 
   const [newFoodName, setNewFoodName] = useState("");
@@ -260,68 +261,14 @@ const Home = () => {
   const weekDays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   const currentDayName = weekDays[currentDayIndex];
 
-  const userInfo = { weight: 75, height: 176, age: 28, gender: 'male', activityLevel: 1.55, goal: '减脂增肌' };
+  const userInfo = DEFAULT_USER_INFO;
 
-  const calculateDailyGoals = () => {
-    const bmr = userInfo.gender === 'male' ? 88.362 + (13.397 * userInfo.weight) + (4.799 * userInfo.height) - (5.677 * userInfo.age) : 447.593 + (9.247 * userInfo.weight) + (3.098 * userInfo.height) - (4.330 * userInfo.age);
-    const tdee = bmr * userInfo.activityLevel;
-    const targetCalories = userInfo.goal === '减脂' ? tdee - 500 : userInfo.goal === '增肌' ? tdee + 300 : tdee;
-    const targetProtein = userInfo.weight * 2.0;
-    const proteinCalories = targetProtein * 4;
-    const remainingCalories = targetCalories - proteinCalories;
-    const carbsCalories = remainingCalories * 0.8;
-    const fatCalories = remainingCalories * 0.2;
-    return { calories: Math.round(targetCalories), protein: Math.round(targetProtein), carbs: Math.round(carbsCalories / 4), fat: Math.round(fatCalories / 9) };
-  };
-
-  const calculateTodayIntake = () => todayRecords.reduce((acc, food) => ({ calories: acc.calories + (food.calories || 0), protein: acc.protein + (food.protein || 0), carbs: acc.carbs + (food.carbs || 0), fat: acc.fat + (food.fat || 0) }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
-
-  const calculateWorkoutCalories = () => {
-    if (!todayWorkout || completedExercises.size === 0) return 0;
-    const bodyWeight = parseFloat(String(userInfo.weight)) || 75;
-    let totalMinutes = 0;
-    let totalWeightedMET = 0;
-    completedExercises.forEach(exName => {
-      const ex = todayWorkout.exercises.find(e => e.name === exName);
-      const sets = parseInt(String(ex?.sets)) || 4;
-      const repsMatch = String(ex?.reps).match(/(\d+)/);
-      const reps = repsMatch ? parseInt(repsMatch[1]) : 10;
-      const workSeconds = sets * reps * 4;
-      const restSeconds = sets * 60;
-      const exerciseMinutes = (workSeconds + restSeconds) / 60;
-      totalMinutes += exerciseMinutes;
-      const exNameLower = exName.toLowerCase();
-      let met = 5;
-      if (exNameLower.includes('蹲') || exNameLower.includes('硬拉') || exNameLower.includes('腿') || exNameLower.includes('臀')) {
-        met = 7;
-      } else if (exNameLower.includes('卧推') || exNameLower.includes('飞鸟') || exNameLower.includes('胸') || exNameLower.includes('划船') || exNameLower.includes('下拉') || exNameLower.includes('背')) {
-        met = 6;
-      } else if (exNameLower.includes('肩') || exNameLower.includes('推肩')) {
-        met = 5.5;
-      } else if (exNameLower.includes('弯举') || exNameLower.includes('臂屈伸') || exNameLower.includes('二头') || exNameLower.includes('三头')) {
-        met = 4;
-      }
-      const liftedWeight = exerciseWeights[exName] ? parseFloat(exerciseWeights[exName]) : 0;
-      const weightCoef = liftedWeight > 0 ? (liftedWeight / 100) * 0.4 : 0;
-      const effectiveMET = met * (1 + weightCoef);
-      totalWeightedMET += effectiveMET * exerciseMinutes;
-    });
-    const avgWeightedMET = totalWeightedMET / totalMinutes;
-    const calories = totalMinutes * avgWeightedMET * bodyWeight / 60;
-    return Math.round(calories);
-  };
-
-  const calculateInclineCalories = () => {
-    const weight = parseFloat(String(userInfo.weight)) || 75;
-    const inclineMET = 5;
-    const inclineCal = inclineMinutes * inclineMET * weight / 60;
-    return Math.round(inclineCal);
-  };
-
-  const dailyGoals = calculateDailyGoals();
-  const todayIntake = calculateTodayIntake();
-  const workoutCalories = calculateWorkoutCalories();
-  const inclineCalories = calculateInclineCalories();
+  const dailyGoals = calculateDailyGoals(userInfo);
+  const todayIntake = calculateTotalIntake(todayRecords);
+  const workoutCalories = todayWorkout
+    ? calcWorkoutCals(todayWorkout.exercises, completedExercises, userInfo.weight, exerciseWeights)
+    : 0;
+  const inclineCalories = calculateInclineCalories(inclineMinutes, userInfo.weight);
   const totalBurnedCalories = workoutCalories + inclineCalories;
   const proteinPerKg = todayIntake.protein / userInfo.weight;
 
@@ -485,7 +432,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
       carbs: food.carbs,
       fat: food.fat,
       mealType: "记录",
-      time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+      time: formatTime()
     };
     try {
       const created = await api.food.create(newFood);
@@ -685,7 +632,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
                       carbs: analyzedResult.carbs,
                       fat: analyzedResult.fat,
                       mealType: "午餐",
-                      time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+                      time: formatTime()
                     };
                     const todayFoods = allFoodRecords[todayKey] || [];
                     setAllFoodRecords({ ...allFoodRecords, [todayKey]: [...todayFoods, newFood] });
@@ -1011,28 +958,10 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
               <>
                 {Array.from(completedExercises).map(exName => {
                 const ex = todayWorkout?.exercises.find(e => e.name === exName);
-                const bodyWeight = parseFloat(String(userInfo.weight)) || 75;
-                const sets = parseInt(String(ex?.sets)) || 4;
-                const repsMatch = String(ex?.reps).match(/(\d+)/);
-                const reps = repsMatch ? parseInt(repsMatch[1]) : 10;
-                const workSeconds = sets * reps * 4;
-                const restSeconds = sets * 60;
-                const exerciseMinutes = (workSeconds + restSeconds) / 60;
-                const exNameLower = exName.toLowerCase();
-                let met = 5;
-                if (exNameLower.includes('蹲') || exNameLower.includes('硬拉') || exNameLower.includes('腿') || exNameLower.includes('臀')) {
-                  met = 7;
-                } else if (exNameLower.includes('卧推') || exNameLower.includes('飞鸟') || exNameLower.includes('胸') || exNameLower.includes('划船') || exNameLower.includes('下拉') || exNameLower.includes('背')) {
-                  met = 6;
-                } else if (exNameLower.includes('肩') || exNameLower.includes('推肩')) {
-                  met = 5.5;
-                } else if (exNameLower.includes('弯举') || exNameLower.includes('臂屈伸') || exNameLower.includes('二头') || exNameLower.includes('三头')) {
-                  met = 4;
-                }
                 const liftedWeight = exerciseWeights[exName] ? parseFloat(exerciseWeights[exName]) : 0;
-                const weightCoef = liftedWeight > 0 ? (liftedWeight / 100) * 0.4 : 0;
-                const effectiveMET = met * (1 + weightCoef);
-                const perExerciseCal = Math.round(exerciseMinutes * effectiveMET * bodyWeight / 60);
+                const perExerciseCal = ex
+                  ? calculateSingleExerciseCalories(ex, userInfo.weight, liftedWeight)
+                  : 0;
                 return (
                   <div key={exName} className="flex items-center justify-between p-2 bg-gray-800/40 rounded-lg">
                     <span className="text-xs text-white truncate flex-1">{exName}</span>
