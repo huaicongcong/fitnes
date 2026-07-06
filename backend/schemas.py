@@ -101,3 +101,23 @@ class WorkoutSummaryResponse(BaseModel):
     exercises: List[ExerciseRecordResponse]
     completed_count: int
     total_count: int
+
+
+class WaterHourToggle(BaseModel):
+    date: date
+    hour: str
+    amount: int = 250
+
+
+class DailyExerciseItem(BaseModel):
+    exercise_name: str
+    sets: int = 4
+    reps: str = "10"
+    weight: float = 0
+    muscle_group: str = ""
+    completed: int = 0
+
+
+class DailyWorkoutSave(BaseModel):
+    date: date
+    exercises: List[DailyExerciseItem] = []

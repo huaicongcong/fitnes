@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -13,17 +15,31 @@ from .schemas import (
     FoodRecordCreate, FoodRecordResponse,
     ExerciseRecordCreate, ExerciseRecordResponse,
     WaterRecordCreate, WaterRecordResponse,
-    DailySummaryResponse
+    DailySummaryResponse,
+    WaterHourToggle, DailyWorkoutSave,
 )
 
-app = FastAPI(title="健身追踪 API", version="1.0.0")
+DOCS_ENABLED = os.environ.get("DOCS_ENABLED", "false").lower() == "true"
+
+app = FastAPI(
+    title="健身追踪 API",
+    version="1.0.0",
+    docs_url="/docs" if DOCS_ENABLED else None,
+    redoc_url="/redoc" if DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if DOCS_ENABLED else None,
+)
+
+ALLOWED_ORIGINS = os.environ.get(
+    "ALLOWED_ORIGINS",
+    "http://localhost:5173,http://localhost:4173"
+).split(",")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 Base.metadata.create_all(bind=engine)
@@ -205,46 +221,39 @@ def delete_water_record(record_id: int, db: Session = Depends(get_db)):
     return {"message": "删除成功"}
 
 @app.post("/water-records/hour")
-def toggle_water_hour(data: dict, db: Session = Depends(get_db)):
-    record_date_str = data.get("date")
-    hour = data.get("hour")
-    amount = data.get("amount", 250)
-    record_date = datetime.strptime(record_date_str, "%Y-%m-%d").date() if isinstance(record_date_str, str) else record_date_str
+def toggle_water_hour(data: WaterHourToggle, db: Session = Depends(get_db)):
     existing = db.query(WaterRecord).filter(
-        WaterRecord.date == record_date,
-        WaterRecord.hour == hour
+        WaterRecord.date == data.date,
+        WaterRecord.hour == data.hour
     ).first()
     if existing:
         db.delete(existing)
         db.commit()
-        return {"deleted": True, "hour": hour}
-    db_record = WaterRecord(date=record_date, hour=hour, amount=amount, user_id=1)
+        return {"deleted": True, "hour": data.hour}
+    db_record = WaterRecord(date=data.date, hour=data.hour, amount=data.amount, user_id=1)
     db.add(db_record)
     db.commit()
     db.refresh(db_record)
     return {"added": True, "record": db_record}
 
 @app.post("/exercise-records/daily")
-def save_daily_workout(data: dict, db: Session = Depends(get_db)):
-    record_date_str = data.get("date")
-    record_date = datetime.strptime(record_date_str, "%Y-%m-%d").date() if isinstance(record_date_str, str) else record_date_str
-    exercises = data.get("exercises", [])
-    deleted = db.query(ExerciseRecord).filter(ExerciseRecord.date == record_date).delete()
+def save_daily_workout(data: DailyWorkoutSave, db: Session = Depends(get_db)):
+    db.query(ExerciseRecord).filter(ExerciseRecord.date == data.date).delete()
     db.commit()
-    for ex in exercises:
+    for ex in data.exercises:
         db_record = ExerciseRecord(
-            date=record_date,
-            exercise_name=ex.get("exercise_name", ""),
-            sets=ex.get("sets", 4),
-            reps=ex.get("reps", "10"),
-            weight=ex.get("weight", 0),
-            muscle_group=ex.get("muscle_group", ""),
-            completed=ex.get("completed", 0),
+            date=data.date,
+            exercise_name=ex.exercise_name,
+            sets=ex.sets,
+            reps=ex.reps,
+            weight=ex.weight,
+            muscle_group=ex.muscle_group,
+            completed=ex.completed,
             user_id=1
         )
         db.add(db_record)
     db.commit()
-    return {"saved": True, "date": record_date, "count": len(exercises)}
+    return {"saved": True, "date": data.date, "count": len(data.exercises)}
 
 @app.get("/summary/date/{record_date}", response_model=DailySummaryResponse)
 def get_daily_summary(record_date: date, db: Session = Depends(get_db)):
