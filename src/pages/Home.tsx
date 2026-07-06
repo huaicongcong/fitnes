@@ -445,6 +445,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
       await api.exercise.saveDaily(todayKey, exercises, totalBurnedCalories, inclineMinutes);
     } catch (err) {
       console.error('保存训练数据失败:', err);
+      alert(`保存训练数据失败：${err instanceof Error ? err.message : '未知错误'}`);
     }
   };
 
@@ -463,6 +464,8 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
       await saveExerciseWeights(undefined, newCompletedSet);
     } catch (err) {
       console.error('同步运动状态失败:', err);
+      setAllExerciseRecords({ ...allExerciseRecords, [todayKey]: todayExercises });
+      alert(`同步运动状态失败：${err instanceof Error ? err.message : '未知错误'}`);
     }
   };
 
@@ -473,6 +476,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
       setAllFoodRecords({ ...allFoodRecords, [todayKey]: todayFoods.filter(food => food.id !== id) });
     } catch (err) {
       console.error('删除食品记录失败:', err);
+      alert(`删除食品记录失败：${err instanceof Error ? err.message : '未知错误'}`);
     }
   };
 
@@ -496,6 +500,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
       setShowAddFood(false);
     } catch (err) {
       console.error('添加食品记录失败:', err);
+      alert(`添加食品记录失败：${err instanceof Error ? err.message : '未知错误'}`);
     }
   };
 
@@ -1084,6 +1089,7 @@ ${todayWorkout ? `📝 训练提示：${todayWorkout.tip}` : ''}
                   setAllWaterRecords({ ...allWaterRecords, [todayKey]: newWaters });
                 } catch (err) {
                   console.error('喝水记录同步失败:', err);
+                  alert(`喝水记录同步失败：${err instanceof Error ? err.message : '未知错误'}`);
                 }
               };
               return (
