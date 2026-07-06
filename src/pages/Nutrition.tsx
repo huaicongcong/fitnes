@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { Plus, Search, Clock, Camera } from "lucide-react";
+import { DEFAULT_USER_INFO } from "../utils/userInfo";
+import { calculateDailyGoals, calculateTotalIntake } from "../utils/nutrition";
+import { formatTime } from "../utils/dateUtils";
 
 // 模拟数据
 const nutritionData = [
@@ -86,73 +89,8 @@ const Nutrition = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [todayRecords, setTodayRecords] = useState([...foodRecords]);
 
-  // 用户基本信息（从个人资料获取）
-  const userInfo = {
-    weight: 75,
-    height: 176,
-    age: 30,
-    gender: 'male',
-    activityLevel: 1.55, // 适度运动
-    goal: '减脂增肌'
-  };
-
-  // 计算每日目标摄入
-  const calculateDailyGoals = () => {
-    // 基础代谢率 (BMR) - 哈里斯-本尼迪克特公式
-    let bmr;
-    if (userInfo.gender === 'male') {
-      bmr = 88.362 + (13.397 * userInfo.weight) + (4.799 * userInfo.height) - (5.677 * userInfo.age);
-    } else {
-      bmr = 447.593 + (9.247 * userInfo.weight) + (3.098 * userInfo.height) - (4.330 * userInfo.age);
-    }
-
-    // 每日能量消耗 (TDEE)
-    const tdee = bmr * userInfo.activityLevel;
-
-    // 根据目标调整
-    let targetCalories;
-    if (userInfo.goal === '减脂') {
-      targetCalories = tdee - 500;
-    } else if (userInfo.goal === '增肌') {
-      targetCalories = tdee + 300;
-    } else {
-      targetCalories = tdee; // 减脂增肌/维持
-    }
-
-    // 蛋白质: 1.6-2.2g/kg体重
-    const targetProtein = userInfo.weight * 2.0;
-    
-    // 碳水化合物: 根据剩余热量计算
-    const proteinCalories = targetProtein * 4;
-    const remainingCalories = targetCalories - proteinCalories;
-    
-    // 碳水和脂肪按 4:1 分配
-    const carbsCalories = remainingCalories * 0.8;
-    const fatCalories = remainingCalories * 0.2;
-    
-    const targetCarbs = carbsCalories / 4;
-    const targetFat = fatCalories / 9;
-
-    return {
-      calories: Math.round(targetCalories),
-      protein: Math.round(targetProtein),
-      carbs: Math.round(targetCarbs),
-      fat: Math.round(targetFat)
-    };
-  };
-
-  // 计算今日实际摄入
-  const calculateTodayIntake = () => {
-    return todayRecords.reduce((acc, food) => ({
-      calories: acc.calories + (food.calories || 0),
-      protein: acc.protein + (food.protein || 0),
-      carbs: acc.carbs + (food.carbs || 0),
-      fat: acc.fat + (food.fat || 0)
-    }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
-  };
-
-  const dailyGoals = calculateDailyGoals();
-  const todayIntake = calculateTodayIntake();
+  const dailyGoals = calculateDailyGoals(DEFAULT_USER_INFO);
+  const todayIntake = calculateTotalIntake(todayRecords);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -188,7 +126,7 @@ const Nutrition = () => {
       carbs: Number(carbs) || 0,
       fat: Number(fat) || 0,
       mealType: mealType,
-      time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+      time: formatTime(),
     };
     setTodayRecords([...todayRecords, newFood]);
     // 重置表单
