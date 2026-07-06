@@ -22,3 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Test / coverage artifacts
+coverage
+htmlcov
+.coverage
+.coverage.*
+.pytest_cache
+.vitest
+
+# Python
+__pycache__/
+*.py[cod]
+backend/.venv/
+.venv/
+venv/
